@@ -67,6 +67,9 @@ moonbit-registry source default <name>
 # Configuration
 moonbit-registry config [key] [value]
 
+# Diagnose and fix setup, proxy, and network issues
+moonbit-registry doctor [-d <dir>] [--fix] [--offline] [--json]
+
 # Sync with remote
 moonbit-registry sync [--push] [--pull]
 ```
@@ -77,4 +80,5 @@ moonbit-registry sync [--push] [--pull]
 |----------|-------------|
 | `MOONCAKES_REGISTRY` | URL of the registry for moon CLI |
 | `MOON_HOME` | moon home directory (default `~/.moon`). If `$MOON_HOME/config.json` exists, moon ignores `MOONCAKES_REGISTRY` |
+| `MOON_TOOLCHAIN_ROOT` | Immutable MoonBit toolchain root (`bin`, `lib`, `include`, `share`), when separate from `MOON_HOME` |
 | `PARTNER_REGISTRY_TOKEN` | Token for authenticated sources (example) |

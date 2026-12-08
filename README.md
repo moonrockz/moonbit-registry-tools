@@ -202,6 +202,24 @@ moonbit-registry config server.port
 moonbit-registry config server.port 9000
 ```
 
+### Diagnose & Fix Setup Issues
+
+Run `doctor` to inspect your MoonBit client setup (`$MOON_HOME/config.json`, `moon`/`moonx` hook support), `registry.toml`, Git Smart HTTP (`git-http-backend`), proxy fallback readiness, and upstream reachability (including corporate `403 Forbidden` blocks on `download.mooncakes.io`):
+
+```bash
+# Interactive diagnostics and guided fix picker
+moonbit-registry doctor
+
+# Inspect a specific registry directory without network probes
+moonbit-registry doctor -d ./my-proxy --offline
+
+# Apply safe automatic fixes non-interactively
+moonbit-registry doctor -d ./my-proxy --fix --no-interactive
+
+# Machine-readable report for CI or scripts
+moonbit-registry doctor --json
+```
+
 ### Manage Mirror Sources
 
 Configure multiple upstream sources for mirroring:

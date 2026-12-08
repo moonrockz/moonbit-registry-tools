@@ -6,6 +6,7 @@ import { Command } from "commander";
 import { setLogLevel, setQuiet } from "../utils/logger.ts";
 import { VERSION } from "../version.ts";
 import { registerConfigCommand } from "./commands/config.ts";
+import { registerDoctorCommand } from "./commands/doctor.ts";
 import { registerInitCommand } from "./commands/init.ts";
 import { registerManifestCommand } from "./commands/manifest.ts";
 import { registerMirrorCommand } from "./commands/mirror.ts";
@@ -42,6 +43,7 @@ export function createCli(): Command {
   registerSourceCommand(program);
   registerSyncCommand(program);
   registerUpdateCommand(program);
+  registerDoctorCommand(program);
 
   return program;
 }

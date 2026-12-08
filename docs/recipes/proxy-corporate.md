@@ -35,6 +35,9 @@ your network.
 
 In all scenarios, the clients connect only to the proxy host.
 
+{: .tip }
+Not sure which scenario applies on your network? Run `moonbit-registry doctor` from your proxy directory. It detects `403 Forbidden` blocks on `download.mooncakes.io` and TLS-inspection certificate errors, and offers a guided fix to configure Scenario C when GitHub is reachable. See [Doctor]({{ site.baseurl }}/doctor).
+
 ## What the Clients Need
 
 Each client needs only the proxy. Write `~/.moon/config.json`:
@@ -162,7 +165,7 @@ at once and the fallback starts. Without it, the proxy tries download.mooncakes.
 your firewall drops the packets instead of refusing the connection, each download then waits
 for its timeout (5 minutes).
 
-Add the fallback to `registry.toml`, and `GITHUB_TOKEN` to `/etc/moonbit-proxy.env`:
+Add the fallback to `registry.toml` (or run `moonbit-registry config proxy.fallback.github true` and `moonbit-registry config proxy.fallback.toolchain current`), and add `GITHUB_TOKEN` to `/etc/moonbit-proxy.env`:
 
 ```toml
 [proxy.fallback]
