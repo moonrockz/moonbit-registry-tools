@@ -19,6 +19,7 @@ import {
   sectionStatus,
   statusSymbol,
 } from "../../core/doctor/index.ts";
+import { setQuiet } from "../../utils/logger.ts";
 import { handleError } from "../utils.ts";
 
 interface DoctorCommandOptions {
@@ -274,6 +275,9 @@ export function registerDoctorCommand(program: Command): void {
       try {
         const globals = command.optsWithGlobals() as { quiet?: boolean };
         const quiet = Boolean(globals.quiet);
+        if (options.json) {
+          setQuiet(true);
+        }
         const interactive =
           options.interactive !== false &&
           !options.json &&

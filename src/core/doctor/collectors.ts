@@ -1047,11 +1047,25 @@ export async function collectNetworkSection(
   return { id: "network", title: "Connectivity & Upstream Probes", checks };
 }
 
+function extractHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function isScenarioCConfigured(config: RegistryConfig | null): boolean {
   if (!config) return false;
   const proxy = resolveProxyConfig(config);
   const fallback = resolveFallbackConfig(config);
   if (!proxy.enabled || !fallback.github) return false;
   const def = new SourceManager(config).getDefaultSource();
-  return Boolean(def?.index_url.includes("moonrockz/mooncakes-index"));
+  if (!def?.index_url.includes("moonrockz/mooncakes-index")) return false;
+  const downloadHost = extractHostname(def.download_url ?? def.url);
+  return (
+    downloadHost !== null &&
+    downloadHost !== "download.mooncakes.io" &&
+    downloadHost !== "mooncakes.io"
+  );
 }

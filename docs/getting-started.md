@@ -108,6 +108,9 @@ moon add moonbitlang/x
 moon build
 ```
 
+{: .tip }
+Run `moonbit-registry doctor` at any time to verify your `moon` setup, `$MOON_HOME/config.json`, Smart HTTP backend, and upstream connectivity, and apply guided fixes. See [Doctor]({{ site.baseurl }}/doctor).
+
 ---
 
 ## Configuration

@@ -256,6 +256,48 @@ describe("Doctor diagnostics and fixes", () => {
     expect(reportHasErrors(after)).toBe(false);
   });
 
+  it("should still offer Scenario C fix when moonrockz preset targets download.mooncakes.io", async () => {
+    await writeFakeMoon("#!/bin/sh\n# MOON_IGNORE_PREBUILD run-postadd postadd\n");
+    const reg = await Registry.init(registryDir);
+    reg.addSource({
+      name: "moonrockz",
+      type: "mooncakes",
+      url: "https://mooncakes.io",
+      index_url: "https://github.com/moonrockz/mooncakes-index.git",
+      index_type: "git",
+      download_url: "https://download.mooncakes.io",
+      symbols_url: "https://download.mooncakes.io/symbols.zip",
+      enabled: true,
+      priority: 100,
+    });
+    reg.setDefaultSource("moonrockz");
+    reg.config.proxy = {
+      enabled: true,
+      index_refresh_interval: "10m",
+      symbols_max_age: "1d",
+      fallback: { github: true, toolchain: "current" },
+    };
+    await reg.saveConfig();
+
+    const env = makeEnv({
+      fetch: (async (input: string | URL | Request) => {
+        const url = input.toString();
+        if (url.includes("download.mooncakes.io")) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        if (url.includes("api.github.com/rate_limit")) {
+          return new Response("{}", { status: 200 });
+        }
+        return new Response("ok", { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const report = await runDoctor(env);
+    const blocked = findCheck(report, "network.download.blocked_403");
+    expect(blocked?.status).toBe("error");
+    expect(blocked?.fix?.id).toBe("proxy.configure_scenario_c");
+  });
+
   it("should detect TLS errors and warming local proxy server", async () => {
     await writeFakeMoon("#!/bin/sh\n# MOON_IGNORE_PREBUILD run-postadd postadd\n");
     await Registry.init(registryDir);

@@ -134,4 +134,5 @@ moon build
 
 - [Installation]({{ site.baseurl }}/installation) - Install the CLI tool
 - [Getting Started]({{ site.baseurl }}/getting-started) - Set up your first registry
+- [Doctor]({{ site.baseurl }}/doctor) - Diagnose setup, proxy, and corporate network issues with guided fixes
 - [Recipes]({{ site.baseurl }}/recipes) - Common use cases and examples

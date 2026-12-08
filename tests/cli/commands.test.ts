@@ -187,6 +187,19 @@ describe("CLI Commands", () => {
       const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
       expect(configContent).toContain("[server.smart_http]\nenabled = true");
     });
+
+    it("should keep stdout valid JSON when --json --fix initializes a missing index", async () => {
+      const registryDir = join(tempDir, "doctor-json-fix");
+      await $`bun ${cliPath} init ${registryDir}`.quiet();
+      await rm(join(registryDir, "data", "index"), { recursive: true, force: true });
+
+      const result = await $`bun ${cliPath} doctor -d ${registryDir} --offline --json --fix`.text();
+      const report = JSON.parse(result);
+      expect(report.schema_version).toBe(1);
+      expect(report.fixes_applied.some((f: { id: string }) => f.id === "registry.init_index")).toBe(
+        true,
+      );
+    });
   });
 
   describe("moonbit-registry update", () => {
