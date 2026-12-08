@@ -33,6 +33,7 @@ describe("CLI Commands", () => {
       expect(result).toContain("config");
       expect(result).toContain("sync");
       expect(result).toContain("update");
+      expect(result).toContain("doctor");
     });
   });
 
@@ -145,6 +146,46 @@ describe("CLI Commands", () => {
       const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
       expect(configContent).not.toContain("typo");
       expect(configContent).not.toContain("bogus");
+    });
+  });
+
+  describe("moonbit-registry doctor", () => {
+    it("should output a valid JSON report in --offline --json mode", async () => {
+      const registryDir = join(tempDir, "doctor-json");
+      await $`bun ${cliPath} init ${registryDir}`.quiet();
+
+      const result = await $`bun ${cliPath} doctor -d ${registryDir} --offline --json`.text();
+      const report = JSON.parse(result);
+
+      expect(report.schema_version).toBe(1);
+      expect(report.sections.map((s: { id: string }) => s.id)).toEqual([
+        "client",
+        "registry",
+        "proxy",
+        "network",
+      ]);
+      expect(report.summary.errors).toBe(0);
+    });
+
+    it("should apply safe automatic fixes with --fix --no-interactive", async () => {
+      const registryDir = join(tempDir, "doctor-fix");
+      await $`bun ${cliPath} init ${registryDir}`.quiet();
+      await $`bun ${cliPath} config server.smart_http.enabled false -d ${registryDir}`.quiet();
+
+      const before = await $`bun ${cliPath} doctor -d ${registryDir} --offline --no-interactive`
+        .quiet()
+        .nothrow();
+      expect(before.exitCode).toBe(1);
+      expect(before.stdout.toString()).toContain("Git Smart HTTP is disabled");
+
+      const fixed =
+        await $`bun ${cliPath} doctor -d ${registryDir} --offline --fix --no-interactive`.text();
+      expect(fixed).toContain("Applied fixes:");
+      expect(fixed).toContain("registry.enable_smart_http");
+      expect(fixed).toContain("Summary: 0 errors");
+
+      const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
+      expect(configContent).toContain("[server.smart_http]\nenabled = true");
     });
   });
 
