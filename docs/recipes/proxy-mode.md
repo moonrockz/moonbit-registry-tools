@@ -136,7 +136,7 @@ moonup = "/usr/local/bin/moonup"
 
 ### Rebuild a Zip From GitHub
 
-When the download of a zip fails (no network, `5xx` or `404`), the proxy:
+When the download of a zip fails (no network or any non-2xx response, including `403`, `404` and `5xx`), the proxy:
 
 1. Reads the `repository` of the version from the index. It must be a GitHub repository.
 2. Reads the manifest line of the version. Without a manifest line, it stops here.
@@ -184,21 +184,22 @@ gives the upstream `moonfmt.wasm` of `moonbitlang/parser@0.3.4`.
   client sees that the file is local from the `X-Registry-Built-Locally` header and from the
   proxy log.
 - **Builds do not run commands from packages.** moon runs the `pre-build` commands of a
-  package and the `scripts.postadd` command of a module, unless `MOON_IGNORE_PREBUILD` and
-  `MOON_IGNORE_POSTADD` are set. The proxy sets both for each moon command (`update`,
-  `package`, `build`). The proxy logs the hooks that it finds in a module (`pre-build`,
-  `rule(...)`, `build(...)`, `dev_build(...)`, `postadd`). A package that needs the output of
-  its pre-build can then fail to build; that fallback then sends `502`. This also applies to
-  the GitHub rebuild, because `moon package` checks the module, tests included. For example,
-  `moonbitlang/x@0.5.6` embeds test data with `dev_build(...)`, so it cannot be rebuilt.
-  A module that publishes its generated files (for example `moonbitlang/parser`) builds.
+  package unless `MOON_IGNORE_PREBUILD` is set, and older moon releases (before 2026-11-18)
+  ran the `scripts.postadd` command of a module unless `MOON_IGNORE_POSTADD` was set. The proxy
+  sets both variables (and `MOON_WORK=off`, so builds ignore any surrounding `moon.work`) for
+  each moon command (`update`, `package`, `build`). The proxy logs the hooks that it finds in a
+  module (`pre-build`, `rule(...)`, `build(...)`, `dev_build(...)`, `postadd`). A package that
+  needs the output of its pre-build can then fail to build; that fallback then sends `502`. This
+  also applies to the GitHub rebuild, because `moon package` checks the module, tests included.
+  For example, `moonbitlang/x@0.5.6` embeds test data with `dev_build(...)`, so it cannot be
+  rebuilt. A module that publishes its generated files (for example `moonbitlang/parser`) builds.
 - **Builds do not get the secrets of the proxy.** A child process (moon, moonup,
-  `moon-wasm-opt`) gets only `PATH`, its own `HOME`, `MOON_HOME` and `MOONUP_HOME`,
-  `MOONCAKES_REGISTRY`, the locale and temporary directory variables, the network proxy
-  variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, ...),
-  `MOONUP_DIST_SERVER`, and on Windows the system variables that programs need to start.
-  `GITHUB_TOKEN` and all other variables stay in the proxy. The proxy itself uses
-  `GITHUB_TOKEN` to download tag tarballs.
+  `moon-wasm-opt`) gets only `PATH`, its own `HOME`, `MOON_HOME`, `MOONUP_HOME`, `MOON_WORK`,
+  `MOON_TOOLCHAIN_ROOT` (for `toolchain = "current"`), `MOONCAKES_REGISTRY`, the locale and
+  temporary directory variables, the network proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`,
+  `NO_PROXY`, `SSL_CERT_FILE`, ...), `MOONUP_DIST_SERVER`, and on Windows the system variables
+  that programs need to start. `GITHUB_TOKEN` and all other variables stay in the proxy. The
+  proxy itself uses `GITHUB_TOKEN` to download tag tarballs.
 
 ### Toolchains
 
@@ -225,8 +226,10 @@ it). So:
   `toolchain = "auto"`, this means that a version published before that date (or soon after
   it) cannot be rebuilt or built: the fallback sends `502` and the log gives the reason. Set a
   newer fixed `toolchain` when a newer toolchain can build these versions.
-- After the install, the proxy also checks that the `moon` binary of the toolchain knows both
-  variables. With `toolchain = "current"`, it checks the moon of your `MOON_HOME`.
+- After the install, the proxy also checks that the `moon` binary of the toolchain reads
+  `MOON_IGNORE_PREBUILD` and either reads `MOON_IGNORE_POSTADD` (older releases) or no longer
+  runs `postadd` automatically (newer releases with `moon run-postadd`). With
+  `toolchain = "current"`, it checks the moon of `MOON_TOOLCHAIN_ROOT` (or `MOON_HOME`).
 
 Each moon command runs with a new, empty `MOON_HOME` (moon finds its core library next to its
 binary), so builds that run at the same time do not share a registry index or cache. moonup

@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PREDEFINED_SOURCES } from "../../src/config/defaults.ts";
-import { loadConfig, saveConfig } from "../../src/config/loader.ts";
+import { loadConfig, saveConfig, setConfigValue } from "../../src/config/loader.ts";
 import {
   ConfigValidationError,
   resolveFallbackConfig,
@@ -89,10 +89,33 @@ describe("proxy configuration", () => {
       "current",
       "0.1.20251202+abc",
       "v0.10.15",
+      "1.0.0-rc1+3c0520448",
       "nightly-2026-06-17",
     ]) {
       expect(() => validateConfig({ proxy: { fallback: { toolchain } } })).not.toThrow();
     }
+  });
+
+  it("should create missing nested tables in setConfigValue", () => {
+    const config = validateConfig({});
+    expect(config.proxy?.fallback).toBeUndefined();
+    setConfigValue(config, "proxy.fallback.github", true);
+    setConfigValue(config, "proxy.fallback.toolchain", "current");
+    expect(config.proxy?.fallback).toEqual({ github: true, toolchain: "current" });
+  });
+
+  it("should reject invalid or unsafe config paths in setConfigValue", () => {
+    const config = validateConfig({});
+    expect(() => setConfigValue(config, "", true)).toThrow(/Invalid config path/);
+    expect(() => setConfigValue(config, "proxy..github", true)).toThrow(/Invalid config path/);
+    expect(() => setConfigValue(config, "server.port.extra", 1)).toThrow(/Invalid config path/);
+    expect(() => setConfigValue(config, "mirror.packages.extra", "x")).toThrow(
+      /Invalid config path/,
+    );
+    expect(() => setConfigValue(config, "__proto__.polluted", true)).toThrow(/Invalid config path/);
+    expect(() => setConfigValue(config, "proxy.constructor.x", true)).toThrow(
+      /Invalid config path/,
+    );
   });
 
   it("should keep download_url and symbols_url of a source", () => {

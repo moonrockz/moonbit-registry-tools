@@ -19,8 +19,12 @@ export interface FakeDownloadHost {
   hits: Map<string, number>;
   /** Delay before the CDN answers, in milliseconds */
   delayMs: number;
-  /** When true, every request gets a 503 */
+  /** When true, every request gets failStatus (default 503) */
   failing: boolean;
+  /** HTTP status sent when failing is true (default 503) */
+  failStatus: number;
+  /** Response body sent when failing is true */
+  failBody: string;
   hitCount(path: string): number;
   stop(): void;
 }
@@ -34,6 +38,8 @@ export function startFakeDownloadHost(): FakeDownloadHost {
     hits: new Map(),
     delayMs: 0,
     failing: false,
+    failStatus: 503,
+    failBody: "Service unavailable",
     hitCount(path: string) {
       return host.hits.get(path) ?? 0;
     },
@@ -47,7 +53,7 @@ export function startFakeDownloadHost(): FakeDownloadHost {
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (host.failing) {
-        return new Response("Service unavailable", { status: 503 });
+        return new Response(host.failBody, { status: host.failStatus });
       }
       if (!path.startsWith("/cdn/")) {
         return new Response(null, { status: 302, headers: { Location: `/cdn${path}` } });

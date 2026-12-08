@@ -385,7 +385,8 @@ moonup = "moonup"      # path of moonup (https://github.com/chawyehsu/moonup)
 # manifest_url = "https://example.com/manifests"   # when the index has no manifests/
 ```
 
-- **GitHub rebuild.** When the download of a zip fails (network error, `5xx` or `404`) and
+- **GitHub rebuild.** When the download of a zip fails (network error or any non-2xx response,
+  including `403`, `404` and `5xx`) and
   the index line has a GitHub `repository`, the proxy downloads the tarball of tag
   `v<version>` (or `<version>`), finds the module, and runs `moon package`. It puts the
   entries in the order of the published zip, from the manifest line of the version. It serves
@@ -409,13 +410,16 @@ moonup = "moonup"      # path of moonup (https://github.com/chawyehsu/moonup)
   `~/.moon` does not change. `toolchain` can also be a fixed version or `nightly-YYYY-MM-DD`.
   With `toolchain = "current"`, the proxy uses the moon of your `MOON_HOME` and does not need
   moonup. When moonup is missing, the proxy logs one error and the fallbacks stay off.
-- **Package hooks and secrets.** Builds run with `MOON_IGNORE_PREBUILD=1` and
-  `MOON_IGNORE_POSTADD=1`, so moon does not run the `pre-build` or `postadd` commands of the
-  code it builds. A package that needs its pre-build output can fail to build (or, for a
-  GitHub rebuild, fail `moon package`, which checks the tests too). The proxy does
-  not run toolchains released before 2025-05-29, which do not know these variables, so
-  versions that need such a toolchain cannot be rebuilt. Child processes get an environment
-  from an allowlist: `GITHUB_TOKEN` and other secrets of the proxy are not passed.
+- **Package hooks and secrets.** Builds run with `MOON_IGNORE_PREBUILD=1`,
+  `MOON_IGNORE_POSTADD=1` and `MOON_WORK=off`, so moon does not run the `pre-build` or legacy
+  `postadd` commands of the code it builds and ignores any surrounding `moon.work`. (Newer moon
+  releases since 2026-11-18 no longer run `postadd` automatically and removed
+  `MOON_IGNORE_POSTADD`; the proxy still passes it for older toolchains.) A package that needs
+  its pre-build output can fail to build (or, for a GitHub rebuild, fail `moon package`, which
+  checks the tests too). The proxy does not run toolchains released before 2025-05-29, which do
+  not know `MOON_IGNORE_PREBUILD`, so versions that need such a toolchain cannot be rebuilt.
+  Child processes get an environment from an allowlist: `GITHUB_TOKEN` and other secrets of the
+  proxy are not passed.
 - **Dependencies of a build** come through the proxy. Some old toolchains (for example
   `0.10.0`) download dependency zips from download.mooncakes.io directly, so a build with them
   needs that host.

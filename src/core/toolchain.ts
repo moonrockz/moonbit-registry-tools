@@ -14,11 +14,13 @@
  * registry index and cache, and concurrent runs share nothing.
  *
  * Builds run code from the registry, which nobody has checked. moon runs the
- * `pre-build` commands of packages and the `postadd` script of modules unless
- * MOON_IGNORE_PREBUILD and MOON_IGNORE_POSTADD are set. Every child gets both,
- * and an environment from an allowlist, without the secrets of the proxy.
- * Toolchains that do not know MOON_IGNORE_PREBUILD (released before
- * 2025-05-29) are refused.
+ * `pre-build` commands of packages unless MOON_IGNORE_PREBUILD is set, and
+ * older moon (before 2026-11-18, moonbitlang/moon#2554) ran module `postadd`
+ * scripts unless MOON_IGNORE_POSTADD was set. Every child gets both variables,
+ * `MOON_WORK=off` (so builds never pick up a surrounding `moon.work`), and an
+ * environment from an allowlist, without the secrets of the proxy. Toolchains
+ * that do not know MOON_IGNORE_PREBUILD (released before 2025-05-29) are
+ * refused.
  */
 
 import { existsSync } from "node:fs";
@@ -66,7 +68,9 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 /**
  * moon added MOON_IGNORE_PREBUILD on 2025-05-29 (moonbitlang/moon#836), and
  * MOON_IGNORE_POSTADD on 2025-04-11 (moonbitlang/moon#744). The first
- * toolchain with both is 0.1.20250529+8a98c8e02.
+ * toolchain with both is 0.1.20250529+8a98c8e02. On 2026-11-18
+ * (moonbitlang/moon#2554), moon stopped running postadd automatically, added
+ * `moon run-postadd`, and removed MOON_IGNORE_POSTADD.
  */
 export const MIN_TOOLCHAIN_DATE = "2025-05-29T00:00:00Z";
 
@@ -218,10 +222,34 @@ function dateFromVersion(version: string): string | null {
   return match ? `${match[1]}-${match[2]}-${match[3]}T00:00:00Z` : null;
 }
 
-/** Whether a moon binary reads MOON_IGNORE_PREBUILD and MOON_IGNORE_POSTADD */
-async function binaryKnowsHookEnv(path: string): Promise<boolean> {
-  const data = await readFile(path);
-  return Object.keys(HOOK_ENV).every((name) => data.includes(name));
+/**
+ * Why a moon binary cannot safely turn off package hooks, or null when it can.
+ *
+ * Every accepted binary must know MOON_IGNORE_PREBUILD. For postadd, binaries
+ * from 2025-04-11 to 2026-11-17 know MOON_IGNORE_POSTADD; newer binaries
+ * (moonbitlang/moon#2554) replaced automatic postadd with `moon run-postadd`
+ * and removed MOON_IGNORE_POSTADD (or later removed postadd altogether).
+ */
+export function checkBinaryHookSupport(data: Uint8Array | Buffer): string | null {
+  const buf = Buffer.isBuffer(data)
+    ? data
+    : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  if (!buf.includes("MOON_IGNORE_PREBUILD")) {
+    return "does not read MOON_IGNORE_PREBUILD, so it cannot turn off pre-build hooks";
+  }
+  if (
+    buf.includes("postadd") &&
+    !buf.includes("MOON_IGNORE_POSTADD") &&
+    !buf.includes("run-postadd")
+  ) {
+    return "does not read MOON_IGNORE_POSTADD, so it cannot turn off postadd hooks";
+  }
+  return null;
+}
+
+/** Check a moon binary on disk for hook-disable support */
+async function binaryHookProblem(path: string): Promise<string | null> {
+  return checkBinaryHookSupport(await readFile(path));
 }
 
 /** Find a command: a path as it is, a name on PATH */
@@ -239,7 +267,7 @@ export class Toolchains {
   private installs = new Map<string, Promise<void>>();
   /** moonup installs run one at a time: they share MOONUP_HOME and MOON_HOME */
   private installQueue: Promise<unknown> = Promise.resolve();
-  private hookChecks = new Map<string, Promise<boolean>>();
+  private hookChecks = new Map<string, Promise<string | null>>();
 
   constructor(options: ToolchainsOptions) {
     this.options = options;
@@ -278,8 +306,17 @@ export class Toolchains {
     return process.env.MOON_HOME ?? join(homedir(), ".moon");
   }
 
+  /**
+   * The immutable toolchain root for the "current" toolchain. Modern moon
+   * separates MOON_TOOLCHAIN_ROOT (bin/lib/include/share) from mutable
+   * MOON_HOME; when unset, both are MOON_HOME.
+   */
+  private get userToolchainRoot(): string {
+    return process.env.MOON_TOOLCHAIN_ROOT ?? this.userMoonHome;
+  }
+
   private get userMoon(): string {
-    return join(this.userMoonHome, "bin", process.platform === "win32" ? "moon.exe" : "moon");
+    return join(this.userToolchainRoot, "bin", process.platform === "win32" ? "moon.exe" : "moon");
   }
 
   /** Why builds cannot run, or null when they can */
@@ -336,12 +373,13 @@ export class Toolchains {
     if (!existsSync(moon)) throw new ToolchainRefused(`Toolchain ${version} has no ${moon}`);
     let check = this.hookChecks.get(moon);
     if (!check) {
-      check = binaryKnowsHookEnv(moon);
+      check = binaryHookProblem(moon);
       this.hookChecks.set(moon, check);
     }
-    if (!(await check)) {
+    const problem = await check;
+    if (problem) {
       throw new ToolchainRefused(
-        `${moon} (toolchain ${version}) does not read MOON_IGNORE_PREBUILD and MOON_IGNORE_POSTADD, so it cannot turn off pre-build and postadd hooks; the proxy does not run it`,
+        `${moon} (toolchain ${version}) ${problem}; the proxy does not run it`,
       );
     }
     return version;
@@ -467,7 +505,7 @@ export class Toolchains {
   /** The directory with moon, moonc, moonfmt and moon-wasm-opt of a toolchain */
   binDir(version: string): string {
     return version === "current"
-      ? join(this.userMoonHome, "bin")
+      ? join(this.userToolchainRoot, "bin")
       : join(this.moonupHome, "toolchains", version, "bin");
   }
 
@@ -502,7 +540,10 @@ export class Toolchains {
       home,
       MOON_HOME: home,
       MOONUP_HOME: this.moonupHome,
+      // Keep fallback builds isolated from any surrounding moon.work file
+      MOON_WORK: "off",
     };
+    if (version === "current") vars.MOON_TOOLCHAIN_ROOT = this.userToolchainRoot;
     if (options.registry) vars.MOONCAKES_REGISTRY = options.registry;
     const env = childEnvironment(vars);
 
@@ -528,13 +569,13 @@ export class Toolchains {
   }
 
   /**
-   * Link the binaries and core library of the user's MOON_HOME into a run
+   * Link the binaries and core library of the user's toolchain into a run
    * MOON_HOME, which has its own registry cache and config.json.
    */
   private async linkCurrentToolchain(home: string): Promise<void> {
-    for (const name of ["bin", "lib", "include"]) {
+    for (const name of ["bin", "lib", "include", "share"]) {
       const link = join(home, name);
-      const target = join(this.userMoonHome, name);
+      const target = join(this.userToolchainRoot, name);
       if (!existsSync(link) && existsSync(target)) {
         await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
       }

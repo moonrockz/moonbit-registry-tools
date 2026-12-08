@@ -141,6 +141,8 @@ describe("Proxy fallbacks", () => {
     fallback?: Partial<ProxyFallbackConfig>;
     manifest?: string | null;
     line?: Record<string, unknown>;
+    /** Override the source download URL (for example a closed port) */
+    downloadUrl?: string;
     /** Add version 0.2.0 (depLine) to the index and the manifest */
     withDep?: boolean;
     fakeToolchain?: boolean;
@@ -168,7 +170,7 @@ describe("Proxy fallbacks", () => {
       url: host.url,
       index_url: upstreamIndex,
       index_type: "git",
-      download_url: host.url,
+      download_url: options.downloadUrl ?? host.url,
       enabled: true,
     });
     registry.setDefaultSource("fake");
@@ -233,6 +235,33 @@ describe("Proxy fallbacks", () => {
       gh.tags.set("v0.1.0", await makeTarball(tempDir));
       await setup({ fallback: { github: true } });
       expect((await get(ZIP_PATH)).status).toBe(200);
+    });
+
+    it("should also rebuild when upstream answers 403 Forbidden (corporate block page)", async () => {
+      host.failing = true;
+      host.failStatus = 403;
+      host.failBody = "<html><title>Potentially Malicious Content</title></html>";
+      gh.tags.set("v0.1.0", await makeTarball(tempDir));
+      await setup({ fallback: { github: true } });
+
+      const response = await get(ZIP_PATH);
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await bytes(response)).equals(Buffer.from(PUBLISHED))).toBe(true);
+      expect(logged("Upstream returned 403")).toBe(true);
+      expect(logged("checksum matches")).toBe(true);
+    });
+
+    it("should also rebuild when download_url points at a closed port", async () => {
+      gh.tags.set("v0.1.0", await makeTarball(tempDir));
+      await setup({
+        fallback: { github: true },
+        downloadUrl: "http://127.0.0.1:9",
+      });
+
+      const response = await get(ZIP_PATH);
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await bytes(response)).equals(Buffer.from(PUBLISHED))).toBe(true);
+      expect(logged("checksum matches")).toBe(true);
     });
 
     it("should try the tag without v when v<version> does not exist", async () => {

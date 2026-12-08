@@ -193,28 +193,31 @@ export function getConfigValue(config: RegistryConfig, path: string): unknown {
   return current;
 }
 
-/** Set a config value by path (e.g., "server.port") */
+const FORBIDDEN_PATH_PARTS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Set a config value by path (e.g., "server.port" or "proxy.fallback.github") */
 export function setConfigValue(config: RegistryConfig, path: string, value: unknown): void {
   const parts = path.split(".");
-  const lastPart = parts.pop();
-
-  if (!lastPart) {
-    throw new Error("Invalid config path");
-  }
-
-  let current: unknown = config;
-  for (const part of parts) {
-    if (current === null || typeof current !== "object") {
-      throw new Error(`Invalid config path: ${path}`);
-    }
-    current = (current as Record<string, unknown>)[part];
-  }
-
-  if (current === null || typeof current !== "object") {
+  if (parts.length === 0 || parts.some((part) => part === "" || FORBIDDEN_PATH_PARTS.has(part))) {
     throw new Error(`Invalid config path: ${path}`);
   }
+  const lastPart = parts.pop() as string;
 
-  (current as Record<string, unknown>)[lastPart] = value;
+  let current: Record<string, unknown> = config as unknown as Record<string, unknown>;
+  for (const part of parts) {
+    const next = current[part];
+    if (next === undefined) {
+      const created: Record<string, unknown> = {};
+      current[part] = created;
+      current = created;
+    } else if (next !== null && typeof next === "object" && !Array.isArray(next)) {
+      current = next as Record<string, unknown>;
+    } else {
+      throw new Error(`Invalid config path: ${path}`);
+    }
+  }
+
+  current[lastPart] = value;
 }
 
 export const configLoader = {
