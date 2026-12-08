@@ -4,6 +4,7 @@
 
 import type { Command } from "commander";
 import configLoader from "../../config/loader.ts";
+import { validateConfig } from "../../config/schema.ts";
 import logger from "../../utils/logger.ts";
 import { handleError, resolvePath } from "../utils.ts";
 
@@ -27,9 +28,10 @@ export function registerConfigCommand(program: Command): void {
           if (!key) {
             console.log("Current configuration:\n");
             printConfigSection("registry", config.registry);
-            printConfigSection("upstream", config.upstream);
+            if (config.upstream) printConfigSection("upstream", config.upstream);
             printConfigSection("mirror", config.mirror);
             printConfigSection("server", config.server);
+            if (config.proxy) printConfigSection("proxy", config.proxy);
             printConfigSection("git", config.git);
             return;
           }
@@ -48,7 +50,11 @@ export function registerConfigCommand(program: Command): void {
           // Key and value - set value
           const parsedValue = parseValue(value);
           configLoader.setValue(config, key, parsedValue);
-          await configLoader.save(config, configPath);
+          const validated = validateConfig(config);
+          if (configLoader.getValue(validated, key) === undefined) {
+            throw new Error(`Unknown configuration key: ${key}`);
+          }
+          await configLoader.save(validated, configPath);
           logger.success(`Set ${key} = ${formatValue(parsedValue)}`);
         } catch (error) {
           handleError(error);
@@ -57,12 +63,21 @@ export function registerConfigCommand(program: Command): void {
     );
 }
 
-function printConfigSection(name: string, section: Record<string, unknown>): void {
+function printConfigSection(name: string, section: object): void {
+  const nested: [string, object][] = [];
   console.log(`[${name}]`);
   for (const [key, value] of Object.entries(section)) {
+    if (value === undefined) continue;
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      nested.push([`${name}.${key}`, value]);
+      continue;
+    }
     console.log(`  ${key} = ${formatValue(value)}`);
   }
   console.log();
+  for (const [subName, subSection] of nested) {
+    printConfigSection(subName, subSection);
+  }
 }
 
 function formatValue(value: unknown): string {

@@ -248,6 +248,7 @@ describe.skipIf(process.platform === "win32")("Fallback builds with a fake moon"
       const env = await Bun.file(join(dir, `env-${command}.txt`)).text();
       expect(env).toContain("MOON_IGNORE_PREBUILD=1\n");
       expect(env).toContain("MOON_IGNORE_POSTADD=1\n");
+      expect(env).toContain("MOON_WORK=off\n");
       expect(env).not.toContain("GITHUB_TOKEN");
       expect(env).not.toContain(SECRET);
       expect(env).toContain("MOONCAKES_REGISTRY=http://127.0.0.1:9\n");

@@ -1,0 +1,164 @@
+name: Mirror test (download.mooncakes.io blocked)
+
+# Builds moonrockz/mission-control through a proxy whose download URL is a
+# closed port, so every zip must come from the GitHub rebuild fallback
+# (Corporate Network recipe, scenario C). moon itself can reach only the proxy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mission-control-ref:
+        description: Branch, tag or SHA of moonrockz/mission-control
+        required: true
+        default: main
+      toolchain:
+        description: Value of [proxy.fallback] toolchain
+        required: true
+        default: current
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scenario-c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PROXY_DIR: ${{ runner.temp }}/proxy
+      PROXY_LOG: ${{ runner.temp }}/proxy.log
+
+    steps:
+      # Mission Control is the workspace root, so its setup action finds its mise config.
+      - name: Check out Mission Control
+        uses: actions/checkout@v4
+        with:
+          repository: moonrockz/mission-control
+          ref: ${{ inputs.mission-control-ref || 'main' }}
+
+      - name: Check out moonbit-registry-tools
+        uses: actions/checkout@v4
+        with:
+          path: .registry-tools
+
+      - name: Set up the Mission Control toolchain
+        uses: ./.github/actions/setup
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.7
+
+      - name: Build moonbit-registry
+        working-directory: .registry-tools
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          echo "$PWD/dist" >> "$GITHUB_PATH"
+
+      - name: Start the proxy
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOOLCHAIN: ${{ inputs.toolchain || 'current' }}
+        run: |
+          set -euo pipefail
+          moonbit-registry init "$PROXY_DIR"
+          cd "$PROXY_DIR"
+          moonbit-registry source add moonrockz --from-preset moonrockz \
+            --download-url http://127.0.0.1:9 --symbols-url http://127.0.0.1:9/symbols.zip
+          moonbit-registry source default moonrockz
+          moonbit-registry config proxy.enabled true
+          moonbit-registry config proxy.fallback.github true
+          moonbit-registry config proxy.fallback.toolchain "$TOOLCHAIN"
+          nohup moonbit-registry serve --proxy --host 127.0.0.1 --port 8080 > "$PROXY_LOG" 2>&1 &
+          for _ in $(seq 60); do
+            if git ls-remote --exit-code http://127.0.0.1:8080/git/index main > /dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          cat "$PROXY_LOG"
+          exit 1
+
+      # The setup action ran `moon update` against mooncakes.io; start again from the proxy.
+      - name: Point moon at the proxy
+        run: |
+          rm -rf "$MOON_HOME/registry" "$MOON_HOME/cache"
+          cat > "$MOON_HOME/config.json" <<'EOF'
+          {
+            "api": "https://mooncakes.io",
+            "index": "http://127.0.0.1:8080/git/index",
+            "download": "http://127.0.0.1:8080"
+          }
+          EOF
+
+      # The proxy variables send every other host to a closed port.
+      - name: moon update
+        env:
+          HTTPS_PROXY: http://127.0.0.1:9
+          HTTP_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+        run: moon update
+
+      - name: moon check
+        env:
+          HTTPS_PROXY: http://127.0.0.1:9
+          HTTP_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+        run: moon check
+
+      # An extra argument stops check.mbtx with its usage error (exit 2) after
+      # moonx resolved and compiled the imports of the script.
+      - name: moonx scripts/check.mbtx
+        env:
+          HTTPS_PROXY: http://127.0.0.1:9
+          HTTP_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: 127.0.0.1,localhost
+        run: |
+          set +e
+          moonx scripts/check.mbtx probe
+          status=$?
+          echo "exit status $status"
+          test "$status" -eq 2
+
+      - name: Summarize the proxy log
+        if: always()
+        run: |
+          {
+            echo "## GitHub rebuilds"
+            echo
+            echo "| Result | Count |"
+            echo "|---|---|"
+            echo "| Checksum matches the index | $(grep -c 'checksum matches the index' "$PROXY_LOG" || true) |"
+            echo "| Refused | $(grep -c 'refused, not serving it' "$PROXY_LOG" || true) |"
+            echo "| Not possible | $(grep -c 'No GitHub rebuild of' "$PROXY_LOG" || true) |"
+            echo
+            echo '```'
+            grep -E 'refused, not serving it|No GitHub rebuild of|Checksum mismatch' "$PROXY_LOG" \
+              || echo "No failed rebuilds"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the proxy log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proxy-log
+          path: ${{ env.PROXY_LOG }}
+          retention-days: 7
+
+      # The setup action caches the toolchain directory, which is MOON_HOME. Keep the
+      # proxy settings and the downloaded zips out of that cache.
+      - name: Clean MOON_HOME before the cache is saved
+        if: always()
+        run: rm -rf "$MOON_HOME/config.json" "$MOON_HOME/registry" "$MOON_HOME/cache"

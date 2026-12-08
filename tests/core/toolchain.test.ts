@@ -3,13 +3,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ToolchainRefused,
   type ToolchainRelease,
   Toolchains,
+  checkBinaryHookSupport,
   childEnvironment,
   mergeReleases,
   moonupTarget,
@@ -83,6 +84,36 @@ describe("moonupTarget", () => {
     expect(moonupTarget("linux", "x64")).toBe("x86_64-unknown-linux");
     expect(moonupTarget("win32", "x64")).toBe("x86_64-pc-windows");
     expect(moonupTarget("freebsd", "x64")).toBeNull();
+  });
+});
+
+describe("checkBinaryHookSupport", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it("should accept binaries that read both MOON_IGNORE_PREBUILD and MOON_IGNORE_POSTADD", () => {
+    expect(checkBinaryHookSupport(bytes("MOON_IGNORE_PREBUILD postadd MOON_IGNORE_POSTADD"))).toBe(
+      null,
+    );
+  });
+
+  it("should accept modern binaries where automatic postadd was replaced by run-postadd", () => {
+    expect(checkBinaryHookSupport(bytes("MOON_IGNORE_PREBUILD postadd run-postadd"))).toBeNull();
+  });
+
+  it("should accept binaries with MOON_IGNORE_PREBUILD and no postadd support at all", () => {
+    expect(checkBinaryHookSupport(bytes("MOON_IGNORE_PREBUILD"))).toBeNull();
+  });
+
+  it("should refuse binaries that lack MOON_IGNORE_PREBUILD", () => {
+    expect(checkBinaryHookSupport(bytes("postadd MOON_IGNORE_POSTADD"))).toMatch(
+      /does not read MOON_IGNORE_PREBUILD/,
+    );
+  });
+
+  it("should refuse binaries with automatic postadd and no MOON_IGNORE_POSTADD", () => {
+    expect(checkBinaryHookSupport(bytes("MOON_IGNORE_PREBUILD postadd"))).toMatch(
+      /does not read MOON_IGNORE_POSTADD/,
+    );
   });
 });
 
@@ -160,7 +191,8 @@ describe.skipIf(process.platform === "win32")("Toolchains", () => {
     );
     await chmod(moonup, 0o755);
     await writeFile(join(dir, "moonup-shim"), "");
-    for (const name of ["GITHUB_TOKEN", "FALLBACK_TEST_SECRET"]) saved[name] = process.env[name];
+    for (const name of ["GITHUB_TOKEN", "FALLBACK_TEST_SECRET", "MOON_TOOLCHAIN_ROOT"])
+      saved[name] = process.env[name];
     process.env.GITHUB_TOKEN = "ghp_secret_for_test";
     process.env.FALLBACK_TEST_SECRET = "s3cr3t";
   });
@@ -279,7 +311,40 @@ describe.skipIf(process.platform === "win32")("Toolchains", () => {
     const run = await savedEnv("run");
     expect(run.get("MOON_HOME")).toBe(home);
     expect(run.get("HOME")).toBe(home);
+    expect(run.get("MOON_WORK")).toBe("off");
     expect(run.get("MOONCAKES_REGISTRY")).toBe("http://127.0.0.1:8080");
+  });
+
+  it("should honor MOON_TOOLCHAIN_ROOT and link share for the current toolchain", async () => {
+    const tcRoot = join(dir, "tc-root");
+    await mkdir(join(tcRoot, "bin"), { recursive: true });
+    await mkdir(join(tcRoot, "share"), { recursive: true });
+    const fakeMoon = join(tcRoot, "bin", "moon");
+    await writeFile(
+      fakeMoon,
+      [
+        "#!/bin/sh",
+        "# MOON_IGNORE_PREBUILD run-postadd postadd",
+        `env > "${dir}/env-current.txt"`,
+        "",
+      ].join("\n"),
+    );
+    await chmod(fakeMoon, 0o755);
+    process.env.MOON_TOOLCHAIN_ROOT = tcRoot;
+
+    const toolchains = new Toolchains({ setting: "current", moonup, workDir: dir });
+    expect(await toolchains.check()).toBeNull();
+    expect(await toolchains.prepare(undefined)).toBe("current");
+
+    const home = join(dir, "current-run-home");
+    const result = await toolchains.run("current", ["package"], dir, { home });
+    expect(result.exitCode).toBe(0);
+    expect((await lstat(join(home, "share"))).isSymbolicLink()).toBe(true);
+
+    const env = await savedEnv("current");
+    expect(env.get("MOON_TOOLCHAIN_ROOT")).toBe(tcRoot);
+    expect(env.get("MOON_WORK")).toBe("off");
+    expect(env.get("MOON_HOME")).toBe(home);
   });
 
   it("should refuse a toolchain released before MOON_IGNORE_PREBUILD, without installing it", async () => {

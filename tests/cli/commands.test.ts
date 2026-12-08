@@ -108,6 +108,44 @@ describe("CLI Commands", () => {
       const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
       expect(configContent).toContain("port = 9000");
     });
+
+    it("should create missing nested tables such as [proxy.fallback]", async () => {
+      const registryDir = join(tempDir, "config-fallback");
+      await $`bun ${cliPath} init ${registryDir}`.quiet();
+
+      await $`bun ${cliPath} config proxy.enabled true -d ${registryDir}`.quiet();
+      await $`bun ${cliPath} config proxy.fallback.github true -d ${registryDir}`.quiet();
+      await $`bun ${cliPath} config proxy.fallback.toolchain current -d ${registryDir}`.quiet();
+
+      const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
+      expect(configContent).toContain("[proxy.fallback]");
+      expect(configContent).toContain("github = true");
+      expect(configContent).toContain('toolchain = "current"');
+
+      const readBack =
+        await $`bun ${cliPath} config proxy.fallback.github -d ${registryDir}`.text();
+      expect(readBack).toContain("proxy.fallback.github = true");
+    });
+
+    it("should reject unknown keys and invalid values without corrupting registry.toml", async () => {
+      const registryDir = join(tempDir, "config-invalid");
+      await $`bun ${cliPath} init ${registryDir}`.quiet();
+
+      const unknown = await $`bun ${cliPath} config proxy.fallback.typo true -d ${registryDir}`
+        .quiet()
+        .nothrow();
+      expect(unknown.exitCode).toBe(1);
+
+      const badToolchain =
+        await $`bun ${cliPath} config proxy.fallback.toolchain bogus -d ${registryDir}`
+          .quiet()
+          .nothrow();
+      expect(badToolchain.exitCode).toBe(1);
+
+      const configContent = await readFile(join(registryDir, "registry.toml"), "utf-8");
+      expect(configContent).not.toContain("typo");
+      expect(configContent).not.toContain("bogus");
+    });
   });
 
   describe("moonbit-registry update", () => {
