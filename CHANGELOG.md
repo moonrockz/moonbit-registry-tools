@@ -7,11 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- `moonbit-registry doctor`: interactive diagnostics and guided fixes for MoonBit client setup
+  (`moon`/`moonx` hook compatibility, `$MOON_HOME/config.json`, `MOONCAKES_REGISTRY` shadowing,
+  and proxy env vars), `registry.toml` and Git Smart HTTP, proxy fallback readiness, and live
+  connectivity probes (including corporate `403 Forbidden` blocks and TLS inspection errors on
+  `download.mooncakes.io`). Supports an interactive `@clack/prompts` UI with guided fixes
+  (including one-step Corporate Network Scenario C setup), plus `--no-interactive`, `--quiet`,
+  `--json` (`schema_version: 1`), `--offline`, `--fix`, and `--yes`. (#19)
+- Scheduled and manually triggered `.github/workflows/mirror-test.yml` workflow that builds
+  `moonrockz/mission-control` end to end through the proxy with `download.mooncakes.io` blocked
+  (Corporate Network recipe, scenario C). (#18)
+
 ### Fixed
 
+- Proxy fallback toolchains now accept newer `moon` binaries (since 2026-11-18,
+  `moonbitlang/moon#2554`) where automatic `postadd` execution was replaced by `moon run-postadd`
+  and `MOON_IGNORE_POSTADD` was removed, while continuing to pass both hook-disable environment
+  variables for older toolchains. (#18)
+- Fallback `moon` invocations now pass `MOON_WORK=off` so builds stay isolated from any
+  surrounding `moon.work`, and `toolchain = "current"` now respects `MOON_TOOLCHAIN_ROOT` and
+  links `share/` alongside `bin/`, `lib/`, and `include/`. (#18)
+- `moonbit-registry config` (`setConfigValue`) now creates missing nested tables such as
+  `[proxy.fallback]`, validates writes against the config schema, and rejects unknown keys or
+  invalid paths without corrupting `registry.toml`. (#18)
 - The pre-push hook no longer uses the two husky lines that husky v9 deprecated, so a push
   does not show the "husky - DEPRECATED" message. Git no longer tracks the generated file
-  `.husky/_/husky.sh`, so `bun install` does not change it in the working tree.
+  `.husky/_/husky.sh`, so `bun install` does not change it in the working tree. (#16)
+
+### Documentation
+
+- Added [Doctor](docs/doctor.md) documentation and linked it from the README, Getting Started,
+  Recipes index, and Corporate Network recipe. (#19)
+- Updated the README and Caching Proxy recipe to document that GitHub rebuilds trigger on any
+  non-2xx download error (including `403 Forbidden`) and to reflect updated toolchain hook and
+  environment handling. (#18)
 
 ## [0.4.0] - 2026-10-23
 
@@ -221,7 +254,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changelog in keepachangelog format with release notes automation
 - Expanded README with getting started scenarios and configuration examples
 
-[Unreleased]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/moonrockz/moonbit-registry-tools/compare/v0.2.4...v0.2.5
